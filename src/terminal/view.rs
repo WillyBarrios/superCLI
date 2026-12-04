@@ -1,14 +1,27 @@
 use std::path::Path;
 
-use eframe::egui::{self, Color32, FontId, Key, Pos2, Rect, Sense, Stroke, Vec2};
+use eframe::egui::{self, Color32, FontId, Key, PointerButton, Pos2, Rect, Sense, Stroke, Vec2};
 
 use crate::platform::shell::AGENT_PRESETS;
 
+use super::capture::history_len;
+use super::pty::TerminalSession;
+use super::selection::{word_bounds, CellPos, Selection};
 use super::{TerminalDock, TerminalManager};
 
 const TERM_BG: Color32 = Color32::from_rgb(18, 20, 26);
 const TERM_FG: Color32 = Color32::from_rgb(212, 218, 232);
 const CURSOR_BG: Color32 = Color32::from_rgb(122, 162, 247);
+const SELECTION_BG: Color32 = Color32::from_rgba_premultiplied(40, 56, 96, 110);
+
+#[derive(Clone, Copy)]
+enum MenuAction {
+    CopySelection,
+    CopyLastResult,
+    CopyScreen,
+    Paste,
+    SendToModel,
+}
 
 pub fn render_terminal_panel(
     ui: &mut egui::Ui,
@@ -58,6 +71,14 @@ pub fn render_terminal_panel(
             }
         });
 
+        if ui
+            .small_button("Pasar a modelo")
+            .on_hover_text("Enviar comando y resultado a Claude, Antigravity o Codex (Ctrl+Shift+M)")
+            .clicked()
+        {
+            term.open_send_dialog();
+        }
+
         let dock_label = match term.dock {
             TerminalDock::Bottom => "Derecha",
             TerminalDock::Right => "Abajo",
@@ -83,16 +104,18 @@ pub fn render_terminal_panel(
 
     term.ensure_session(project_root, ctx);
     let font_size = term.font_size;
-    let mut is_focused = term.focused;
+    let dialog_open = term.send_dialog.is_some();
+    let mut is_focused = term.focused && !dialog_open;
+    let mut open_send = false;
 
     let Some(session) = term.active_session_mut() else {
         return;
     };
 
     let available = ui.available_size();
-    let (rect, response) = ui.allocate_exact_size(available, Sense::click());
+    let (rect, response) = ui.allocate_exact_size(available, Sense::click_and_drag());
 
-    if response.clicked() {
+    if response.clicked() || response.drag_started() || response.secondary_clicked() {
         is_focused = true;
     }
 
@@ -120,17 +143,32 @@ pub fn render_terminal_panel(
     // Handle keyboard input when terminal is focused
     if is_focused {
         let events = ui.input(|i| i.events.clone());
+        let held = ui.input(|i| i.modifiers);
         for event in events {
             match event {
                 egui::Event::Text(text) => {
+                    session.selection = None;
                     session.write_bytes(text.as_bytes());
                 }
                 egui::Event::Paste(text) => {
-                    session.write_bytes(text.as_bytes());
+                    session.selection = None;
+                    session.paste(&text);
                 }
+                // egui turns Ctrl+C / Ctrl+X into these instead of key events.
                 egui::Event::Copy => {
-                    let text = session.visible_text();
-                    ctx.copy_text(text);
+                    if let Some(text) = session.selected_text() {
+                        ctx.copy_text(text);
+                        session.selection = None;
+                    } else if held.shift {
+                        ctx.copy_text(session.visible_text());
+                    } else {
+                        session.write_bytes(b"\x03");
+                    }
+                }
+                egui::Event::Cut => {
+                    if held.ctrl {
+                        session.write_bytes(b"\x18");
+                    }
                 }
                 egui::Event::Key {
                     key,
@@ -138,10 +176,15 @@ pub fn render_terminal_panel(
                     modifiers,
                     ..
                 } => {
-                    if modifiers.ctrl && modifiers.shift && key == Key::C {
-                        let text = session.visible_text();
-                        ctx.copy_text(text);
-                    } else if let Some(seq) = encode_key(key, modifiers) {
+                    if modifiers.ctrl && modifiers.shift && key == Key::M {
+                        open_send = true;
+                        break;
+                    }
+                    if let Some(seq) = encode_key(key, modifiers) {
+                        if key == Key::Enter && !modifiers.shift && !modifiers.alt {
+                            session.mark_command("");
+                        }
+                        session.selection = None;
                         session.write_bytes(&seq);
                     }
                 }
@@ -164,8 +207,19 @@ pub fn render_terminal_panel(
 
     let origin = Pos2::new(rect.left() + 4.0, rect.top() + 3.0);
 
+    let metrics = GridMetrics {
+        origin,
+        cell: Vec2::new(cell_width, cell_height),
+        rows: session.rows,
+        cols: session.cols,
+    };
+    handle_selection(ui, &response, session, &metrics);
+
     if let Ok(mut parser) = session.parser.lock() {
-        parser.set_scrollback(session.scroll_offset);
+        let history = history_len(&mut parser);
+        session.scroll_offset = session.scroll_offset.min(history);
+        parser.screen_mut().set_scrollback(session.scroll_offset);
+        let top_line = history - session.scroll_offset;
         let screen = parser.screen();
         let (screen_rows, screen_cols) = screen.size();
         let (cursor_row, cursor_col) = screen.cursor_position();
@@ -220,7 +274,7 @@ pub fn render_terminal_panel(
                     if contents.is_empty() {
                         run_text.push(' ');
                     } else {
-                        run_text.push_str(&contents);
+                        run_text.push_str(contents);
                     }
                     col += 1;
                 }
@@ -248,6 +302,25 @@ pub fn render_terminal_panel(
             }
         }
 
+        if let Some(selection) = session.selection {
+            for row in 0..screen_rows {
+                let line = top_line + row as usize;
+                if let Some((from, to)) = selection.columns_on(line, screen_cols) {
+                    painter.rect_filled(
+                        Rect::from_min_size(
+                            Pos2::new(
+                                origin.x + from as f32 * cell_width,
+                                origin.y + row as f32 * cell_height,
+                            ),
+                            Vec2::new((to - from) as f32 * cell_width, cell_height),
+                        ),
+                        0.0,
+                        SELECTION_BG,
+                    );
+                }
+            }
+        }
+
         // Draw terminal cursor
         if !hide_cursor && cursor_row < screen_rows && cursor_col < screen_cols {
             let cx = origin.x + cursor_col as f32 * cell_width;
@@ -264,7 +337,141 @@ pub fn render_terminal_panel(
         }
     }
 
-    term.focused = is_focused;
+    let mut action = None;
+    let has_selection = session.selection.is_some();
+    response.context_menu(|ui| {
+        let mut item = |ui: &mut egui::Ui, enabled: bool, label: &str, value: MenuAction| {
+            if ui.add_enabled(enabled, egui::Button::new(label)).clicked() {
+                action = Some(value);
+                ui.close_menu();
+            }
+        };
+        item(ui, has_selection, "Copiar selección (Ctrl+C)", MenuAction::CopySelection);
+        item(ui, true, "Copiar último comando y resultado", MenuAction::CopyLastResult);
+        item(ui, true, "Copiar pantalla visible", MenuAction::CopyScreen);
+        item(ui, true, "Pegar (Ctrl+V)", MenuAction::Paste);
+        ui.separator();
+        item(ui, true, "Pasar a modelo... (Ctrl+Shift+M)", MenuAction::SendToModel);
+    });
+
+    match action {
+        Some(MenuAction::CopySelection) => {
+            if let Some(text) = session.selected_text() {
+                ctx.copy_text(text);
+            }
+        }
+        Some(MenuAction::CopyLastResult) => {
+            let text = match session.last_result() {
+                Some(result) => format!("{}\n{}", result.command, result.output),
+                None => session.visible_text(),
+            };
+            ctx.copy_text(text);
+        }
+        Some(MenuAction::CopyScreen) => ctx.copy_text(session.visible_text()),
+        Some(MenuAction::Paste) => {
+            // Arrives next frame as `Event::Paste`.
+            ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaste);
+            is_focused = true;
+        }
+        Some(MenuAction::SendToModel) => open_send = true,
+        None => {}
+    }
+
+    if !dialog_open {
+        term.focused = is_focused;
+    }
+    if open_send {
+        term.open_send_dialog();
+    }
+}
+
+struct GridMetrics {
+    origin: Pos2,
+    cell: Vec2,
+    rows: u16,
+    cols: u16,
+}
+
+impl GridMetrics {
+    /// View row and column under `pos`, clamped to the grid.
+    fn cell_at(&self, pos: Pos2) -> (u16, u16) {
+        let col = ((pos.x - self.origin.x) / self.cell.x).floor().max(0.0) as u16;
+        let row = ((pos.y - self.origin.y) / self.cell.y).floor().max(0.0) as u16;
+        (
+            row.min(self.rows.saturating_sub(1)),
+            col.min(self.cols.saturating_sub(1)),
+        )
+    }
+}
+
+/// Drag selects text, double click a word, triple click a line.
+fn handle_selection(
+    ui: &egui::Ui,
+    response: &egui::Response,
+    session: &mut TerminalSession,
+    metrics: &GridMetrics,
+) {
+    let Ok(mut parser) = session.parser.lock() else {
+        return;
+    };
+    let history = history_len(&mut parser);
+    let top_line = history - session.scroll_offset.min(history);
+    let at = |pos: Pos2| -> CellPos {
+        let (row, col) = metrics.cell_at(pos);
+        (top_line + row as usize, col)
+    };
+    let pointer = response.interact_pointer_pos();
+
+    if response.drag_started_by(PointerButton::Primary) {
+        if let Some(pos) = ui.input(|i| i.pointer.press_origin()) {
+            session.selection = Some(Selection {
+                anchor: at(pos),
+                head: at(pos),
+            });
+        }
+    }
+    if response.dragged_by(PointerButton::Primary) {
+        if let (Some(pos), Some(selection)) = (pointer, session.selection.as_mut()) {
+            selection.head = at(pos);
+            // Dragging past an edge scrolls through the history.
+            if pos.y < response.rect.top() {
+                session.scroll_offset = (session.scroll_offset + 1).min(history);
+                ui.ctx().request_repaint();
+            } else if pos.y > response.rect.bottom() {
+                session.scroll_offset = session.scroll_offset.saturating_sub(1);
+                ui.ctx().request_repaint();
+            }
+        }
+    } else if response.triple_clicked() {
+        if let Some(pos) = pointer {
+            let line = at(pos).0;
+            session.selection = Some(Selection {
+                anchor: (line, 0),
+                head: (line, metrics.cols.saturating_sub(1)),
+            });
+        }
+    } else if response.double_clicked() {
+        if let Some(pos) = pointer {
+            let (row, col) = metrics.cell_at(pos);
+            let line = top_line + row as usize;
+            parser.screen_mut().set_scrollback(history - top_line);
+            let screen = parser.screen();
+            let word: Vec<bool> = (0..screen.size().1)
+                .map(|c| {
+                    screen.cell(row, c).is_some_and(|cell| {
+                        cell.is_wide_continuation() || !cell.contents().trim().is_empty()
+                    })
+                })
+                .collect();
+            let (from, to) = word_bounds(&word, col);
+            session.selection = Some(Selection {
+                anchor: (line, from),
+                head: (line, to),
+            });
+        }
+    } else if response.clicked() {
+        session.selection = None;
+    }
 }
 
 fn encode_key(key: Key, modifiers: egui::Modifiers) -> Option<Vec<u8>> {

@@ -19,6 +19,10 @@ pub const AGENT_PRESETS: &[AgentPreset] = &[
         command: "claude",
     },
     AgentPreset {
+        name: "Antigravity",
+        command: "agy",
+    },
+    AgentPreset {
         name: "Gemini",
         command: "gemini",
     },

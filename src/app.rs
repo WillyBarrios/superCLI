@@ -8,6 +8,7 @@ use crate::editor::EditorManager;
 use crate::platform::memory::current_ram_mb;
 use crate::platform::shell::default_shell;
 use crate::project::{ProjectTree, TreeNode};
+use crate::terminal::dialog::render_send_dialog;
 use crate::terminal::view::render_terminal_panel;
 use crate::terminal::{TerminalDock, TerminalManager};
 
@@ -476,6 +477,7 @@ impl eframe::App for SuperCliApp {
         }
 
         self.render_quick_open_modal(ctx);
+        render_send_dialog(ctx, &mut self.terminal, &self.project.root);
     }
 }
 
