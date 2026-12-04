@@ -30,6 +30,15 @@ En la terminal, arrastra para seleccionar (doble clic: palabra, triple clic: lí
 
 **Pasar a modelo** (botón en la barra de la terminal, clic derecho o `Ctrl+Shift+M`) permite elegir **Claude** (`claude`), **Antigravity** (`agy`) o **Codex** (`codex`) y revisar lo que se va a enviar: el texto seleccionado o, si no hay selección, el último comando ejecutado y su resultado. El contenido se guarda en `.supercli/` dentro del proyecto (ignorado por git, se conservan los últimos 10) y el agente recibe la instrucción de leerlo. El CLI elegido debe estar instalado y en el `PATH`.
 
+## Publicar una nueva versión
+
+1. En tu rama, sube `version` en `Cargo.toml` (por ejemplo `0.3.0` → `0.3.1`).
+2. Haz merge a `main`.
+
+GitHub Actions compila Windows y Linux, crea el tag `vX.Y.Z` y publica la release con los instaladores. Si esa versión ya está publicada, no hace nada. No hace falta crear tags a mano.
+
+El actualizador marca como **obligatoria** la actualización para quien quede 2 o más versiones menores (o una mayor) atrás.
+
 ## Compilar y ejecutar
 
 ### Windows
