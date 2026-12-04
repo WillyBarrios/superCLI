@@ -9,6 +9,7 @@ use crate::platform::memory::current_ram_mb;
 use crate::platform::shell::{default_shell, open_file_location};
 use crate::platform::updater::{OtaUpdater, UpdateStatus, CURRENT_VERSION};
 use crate::project::{ProjectTree, TreeNode};
+use crate::terminal::dialog::render_send_dialog;
 use crate::terminal::view::render_terminal_panel;
 use crate::terminal::{TerminalDock, TerminalManager};
 
@@ -766,6 +767,7 @@ impl eframe::App for SuperCliApp {
         } else {
             self.render_quick_open_modal(ctx);
             self.render_file_modals(ctx);
+            render_send_dialog(ctx, &mut self.terminal, &self.project.root);
         }
     }
 }

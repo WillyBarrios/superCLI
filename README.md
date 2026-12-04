@@ -19,7 +19,16 @@ Editor de código nativo en **Rust** diseñado para consumir la **menor cantidad
 | `Ctrl+S` | Guardar archivo activo |
 | `Ctrl+F` | Buscar dentro del archivo activo |
 | `Ctrl+Z` / `Ctrl+Y` | Deshacer / Rehacer |
-| `Ctrl+Shift+C` / `Ctrl+Shift+V` | Copiar / Pegar en la terminal |
+| `Ctrl+C` | Copiar la selección de la terminal (sin selección, interrumpe el proceso) |
+| `Ctrl+V` / `Ctrl+Shift+V` | Pegar en la terminal |
+| `Ctrl+Shift+C` | Copiar la selección, o la pantalla visible |
+| `Ctrl+Shift+M` | Pasar el resultado a un modelo |
+
+## Copiar y pasar resultados a un modelo
+
+En la terminal, arrastra para seleccionar (doble clic: palabra, triple clic: línea). Con **clic derecho** puedes copiar la selección, el último comando con su resultado o la pantalla visible, y pegar.
+
+**Pasar a modelo** (botón en la barra de la terminal, clic derecho o `Ctrl+Shift+M`) permite elegir **Claude** (`claude`), **Antigravity** (`agy`) o **Codex** (`codex`) y revisar lo que se va a enviar: el texto seleccionado o, si no hay selección, el último comando ejecutado y su resultado. El contenido se guarda en `.supercli/` dentro del proyecto (ignorado por git, se conservan los últimos 10) y el agente recibe la instrucción de leerlo. El CLI elegido debe estar instalado y en el `PATH`.
 
 ## Compilar y ejecutar
 

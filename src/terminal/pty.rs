@@ -1,5 +1,5 @@
 use std::io::{self, Read, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::thread;
 
@@ -7,6 +7,10 @@ use eframe::egui;
 use portable_pty::{native_pty_system, CommandBuilder, MasterPty, PtySize};
 
 use crate::platform::shell::default_shell;
+
+use super::capture::{self, CommandMark, CommandResult};
+use super::selection::Selection;
+use super::send::AgentTarget;
 
 /// Bounded scrollback lines per terminal tab to prevent unbounded RAM growth
 /// when AI coding agents stream large outputs.
@@ -21,6 +25,11 @@ pub struct TerminalSession {
     pub cols: u16,
     pub scroll_offset: usize,
     pub alive: Arc<std::sync::atomic::AtomicBool>,
+    pub cwd: PathBuf,
+    /// Set when the tab was opened to run one of the supported agents.
+    pub agent: Option<AgentTarget>,
+    pub selection: Option<Selection>,
+    last_command: Option<CommandMark>,
 }
 
 impl TerminalSession {
@@ -106,6 +115,10 @@ impl TerminalSession {
             cols,
             scroll_offset: 0,
             alive,
+            cwd: cwd.to_path_buf(),
+            agent: None,
+            selection: None,
+            last_command: None,
         })
     }
 
@@ -138,12 +151,58 @@ impl TerminalSession {
             pixel_height: 0,
         });
         if let Ok(mut p) = self.parser.lock() {
-            p.set_size(rows, cols);
+            p.screen_mut().set_size(rows, cols);
         }
+        self.selection = None;
     }
 
     pub fn is_alive(&self) -> bool {
         self.alive.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// Sends clipboard text to the shell, using bracketed paste when the app asks for it.
+    pub fn paste(&mut self, text: &str) {
+        let text = text.replace("\r\n", "\r").replace('\n', "\r");
+        if text.is_empty() {
+            return;
+        }
+        let bracketed = self
+            .parser
+            .lock()
+            .map(|p| p.screen().bracketed_paste())
+            .unwrap_or(false);
+        if bracketed {
+            // Strip ESC so the pasted text cannot close the bracket early.
+            let safe = text.replace('\x1b', "");
+            self.write_bytes(format!("\x1b[200~{safe}\x1b[201~").as_bytes());
+        } else {
+            if let Some((first_line, _)) = text.split_once('\r') {
+                self.mark_command(first_line);
+            }
+            self.write_bytes(text.as_bytes());
+        }
+    }
+
+    /// Remembers the command line about to be executed. Call before sending Enter.
+    pub fn mark_command(&mut self, typed: &str) {
+        if let Ok(mut p) = self.parser.lock() {
+            if let Some(mark) = capture::mark_command(&mut p, typed) {
+                self.last_command = Some(mark);
+            }
+        }
+    }
+
+    /// Last executed command and its output, if it is still in the scrollback.
+    pub fn last_result(&self) -> Option<CommandResult> {
+        let mark = self.last_command.as_ref()?;
+        let mut p = self.parser.lock().ok()?;
+        capture::command_result(&mut p, mark)
+    }
+
+    pub fn selected_text(&self) -> Option<String> {
+        let (start, end) = self.selection?.ordered();
+        let mut p = self.parser.lock().ok()?;
+        Some(capture::range_text(&mut p, start, end)).filter(|t| !t.is_empty())
     }
 
     pub fn visible_text(&self) -> String {
