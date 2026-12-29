@@ -1,5 +1,5 @@
 #ifndef MyAppVersion
-  #define MyAppVersion "0.3.0"
+  #define MyAppVersion "0.3.1"
 #endif
 
 [Setup]
@@ -15,6 +15,8 @@ DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 CloseApplications=force
 RestartApplications=no
+SetupIconFile=..\..\assets\icon.ico
+UninstallDisplayIcon={app}\icon.ico
 OutputDir=..\..\dist
 OutputBaseFilename=supercli-{#MyAppVersion}-windows-x86_64-setup
 Compression=lzma2
@@ -25,6 +27,7 @@ ChangesEnvironment=yes
 [InstallDelete]
 ; Remove any leftover files from previous versions so only the new installation remains
 Type: files; Name: "{app}\supercli.exe"
+Type: files; Name: "{app}\icon.ico"
 Type: files; Name: "{app}\README.md"
 Type: files; Name: "{app}\*.old"
 
@@ -38,11 +41,12 @@ Name: "addtopath"; Description: "Agregar superCLI al PATH del usuario (para usar
 
 [Files]
 Source: "..\..\target\release\supercli.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\assets\icon.ico"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\README.md"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{autoprograms}\superCLI"; Filename: "{app}\supercli.exe"; WorkingDir: "{userdocs}"
-Name: "{autodesktop}\superCLI"; Filename: "{app}\supercli.exe"; WorkingDir: "{userdocs}"; Tasks: desktopicon
+Name: "{autoprograms}\superCLI"; Filename: "{app}\supercli.exe"; WorkingDir: "{userdocs}"; IconFilename: "{app}\icon.ico"
+Name: "{autodesktop}\superCLI"; Filename: "{app}\supercli.exe"; WorkingDir: "{userdocs}"; IconFilename: "{app}\icon.ico"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\supercli.exe"; Description: "Ejecutar superCLI al finalizar"; Flags: nowait postinstall skipifsilent

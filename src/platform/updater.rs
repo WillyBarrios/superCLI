@@ -54,6 +54,7 @@ impl SemVer {
 #[derive(Debug, Clone)]
 pub struct UpdateInfo {
     pub version_tag: String,
+    #[allow(dead_code)]
     pub latest: SemVer,
     pub download_url: String,
     pub is_mandatory: bool,

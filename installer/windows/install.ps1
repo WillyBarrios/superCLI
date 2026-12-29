@@ -39,6 +39,20 @@ foreach ($r in $ReadmeCandidates) {
     }
 }
 
+$IconCandidates = @(
+    (Join-Path $PSScriptRoot "icon.ico"),
+    (Join-Path $PSScriptRoot "..\..\assets\icon.ico")
+)
+$IconLocation = "$DestExe,0"
+foreach ($ic in $IconCandidates) {
+    if (Test-Path $ic) {
+        $DestIcon = Join-Path $InstallDir "icon.ico"
+        Copy-Item -Path $ic -Destination $DestIcon -Force
+        $IconLocation = "$DestIcon,0"
+        break
+    }
+}
+
 # Create Desktop and Start Menu shortcuts
 $WshShell = New-Object -ComObject WScript.Shell
 
@@ -47,7 +61,7 @@ $DesktopShortcut = $WshShell.CreateShortcut((Join-Path $DesktopPath "superCLI.ln
 $DesktopShortcut.TargetPath = $DestExe
 $DesktopShortcut.WorkingDirectory = $env:USERPROFILE
 $DesktopShortcut.Description = "superCLI - Editor de codigo ligero para Agentes CLI"
-$DesktopShortcut.IconLocation = "$DestExe,0"
+$DesktopShortcut.IconLocation = $IconLocation
 $DesktopShortcut.Save()
 
 $StartMenuDir = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs"
@@ -55,7 +69,7 @@ $StartShortcut = $WshShell.CreateShortcut((Join-Path $StartMenuDir "superCLI.lnk
 $StartShortcut.TargetPath = $DestExe
 $StartShortcut.WorkingDirectory = $env:USERPROFILE
 $StartShortcut.Description = "superCLI - Editor de codigo ligero para Agentes CLI"
-$StartShortcut.IconLocation = "$DestExe,0"
+$StartShortcut.IconLocation = $IconLocation
 $StartShortcut.Save()
 
 # Add InstallDir to User PATH if not present
