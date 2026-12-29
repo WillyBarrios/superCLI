@@ -52,6 +52,7 @@ jobs:
           $tag = "${{ github.ref_name }}"
           New-Item -ItemType Directory -Force -Path staging, dist | Out-Null
           Copy-Item "target\release\supercli.exe" "staging\"
+          Copy-Item "assets\icon.ico" "staging\"
           Copy-Item "README.md" "staging\"
           Copy-Item "installer\windows\install.ps1" "staging\"
           Copy-Item "installer\windows\Instalar.bat" "staging\"
@@ -75,6 +76,7 @@ jobs:
           TAG="${{ github.ref_name }}"
           mkdir -p staging dist
           cp target/release/supercli staging/
+          cp assets/icon.png staging/
           cp README.md staging/
           cp installer/linux/install.sh staging/
           cp installer/linux/uninstall.sh staging/

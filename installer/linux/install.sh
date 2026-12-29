@@ -15,10 +15,20 @@ fi
 
 INSTALL_BIN_DIR="$HOME/.local/bin"
 APPS_DIR="$HOME/.local/share/applications"
+ICON_DIR="$HOME/.local/share/icons/hicolor/256x256/apps"
 
-mkdir -p "$INSTALL_BIN_DIR" "$APPS_DIR"
+mkdir -p "$INSTALL_BIN_DIR" "$APPS_DIR" "$ICON_DIR"
 cp "$BIN_SRC" "$INSTALL_BIN_DIR/supercli"
 chmod +x "$INSTALL_BIN_DIR/supercli"
+
+ICON_LINE=""
+if [[ -f "$SCRIPT_DIR/icon.png" ]]; then
+  cp "$SCRIPT_DIR/icon.png" "$ICON_DIR/supercli.png"
+  ICON_LINE="Icon=supercli"
+elif [[ -f "$SCRIPT_DIR/../../assets/icon.png" ]]; then
+  cp "$SCRIPT_DIR/../../assets/icon.png" "$ICON_DIR/supercli.png"
+  ICON_LINE="Icon=supercli"
+fi
 
 DESKTOP_ENTRY="$APPS_DIR/supercli.desktop"
 cat > "$DESKTOP_ENTRY" <<EOF
@@ -27,6 +37,7 @@ Type=Application
 Name=superCLI
 Comment=Editor de codigo ligero para Agentes CLI
 Exec=$INSTALL_BIN_DIR/supercli %F
+$ICON_LINE
 Terminal=false
 Categories=Development;TextEditor;IDE;
 StartupNotify=true
